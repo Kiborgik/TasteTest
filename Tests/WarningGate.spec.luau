@@ -1,19 +1,9 @@
---[[
-  WarningGate.spec — warning capture and classification.
-
-  Classification is unit-tested through the Runner._classifyWarnings seam.
-  Capture is dogfooded end to end: the test below emits a real warn(), and
-  the suite entry (Tests/RunInLune.luau, TasteTestMetaRunner in Studio)
-  allowlists it via opts.expectedWarnings with strictWarnings on, so the
-  suite only stays green if capture and classification actually work.
-]]
-
 return function()
     local TasteTest = require("../Start")
-    local Runner = require("../runner")
+    local Capture = require("../capture")
     local describe, it, expect =
         TasteTest.describe, TasteTest.it, TasteTest.expect
-    local classify = Runner._classifyWarnings
+    local classify = Capture.classify
 
     describe("classifyWarnings", function()
         it("splits messages into expected and unexpected", function()

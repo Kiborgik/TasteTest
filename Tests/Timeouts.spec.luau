@@ -1,19 +1,9 @@
---[[
-  Timeouts.spec — yield-safe test execution and per-test timeouts.
-
-  The watchdog unit (Runner._runTestFn) is tested with a fake wait function
-  and tests that register their own coroutine handle, so the timeout and
-  resume paths run deterministically with no real waiting in any runtime.
-  One real-scheduler test runs only where a global task library exists
-  (Roblox); under Lune it is skipped.
-]]
-
 return function()
     local TasteTest = require("../Start")
-    local Runner = require("../runner")
+    local Executor = require("../executor")
     local describe, it, expect =
         TasteTest.describe, TasteTest.it, TasteTest.expect
-    local runTestFn = Runner._runTestFn
+    local runTestFn = Executor.runFn
 
     describe("runTestFn yield safety", function()
         it("passes a synchronous test", function()
@@ -89,8 +79,8 @@ return function()
         end)
     end)
 
-    describe("afterEach always runs (via the _runTestWithHooks seam)", function()
-        local runTestWithHooks = Runner._runTestWithHooks
+    describe("afterEach always runs (via the Executor.runTest seam)", function()
+        local runTestWithHooks = Executor.runTest
 
         it("runs afterEach after a failing test body and keeps the body error", function()
             local cleaned = false
@@ -125,8 +115,8 @@ return function()
             local msg = tostring(err)
             local bodyPos = msg:find("body boom")
             local cleanupPos = msg:find("cleanup boom")
-            expect(bodyPos ~= nil).toBe(true)
-            expect(cleanupPos ~= nil).toBe(true)
+            expect(bodyPos).toBeDefined()
+            expect(cleanupPos).toBeDefined()
             expect(bodyPos < cleanupPos).toBe(true)
         end)
 
