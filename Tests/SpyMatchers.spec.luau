@@ -1,10 +1,6 @@
---[[
-  SpyMatchers.spec — the toHaveBeenCalled matcher family and the path-diff
-  output of toEqual / toMatchObject failure messages.
-]]
-
 return function()
     local TasteTest = require("../Start")
+    local Matchers = require("../matchers")
     local describe, it, expect =
         TasteTest.describe, TasteTest.it, TasteTest.expect
 
@@ -16,10 +12,9 @@ return function()
         end)
 
         it("fails on a fresh spy", function()
-            local spy = TasteTest.spy()
-            expect(function()
-                expect(spy).toHaveBeenCalled()
-            end).toThrow()
+            local ok, misuse = Matchers._evaluate("toHaveBeenCalled", TasteTest.spy())
+            expect(ok).toBe(false)
+            expect(misuse).toBe(false)
         end)
 
         it("supports never on a fresh spy", function()
@@ -68,9 +63,9 @@ return function()
         it("fails when no call matches", function()
             local spy = TasteTest.spy()
             spy("a", 1)
-            expect(function()
-                expect(spy).toHaveBeenCalledWith("a", 2)
-            end).toThrow()
+            local ok, misuse = Matchers._evaluate("toHaveBeenCalledWith", spy, "a", 2)
+            expect(ok).toBe(false)
+            expect(misuse).toBe(false)
         end)
 
         it("distinguishes explicit nil arguments by position", function()

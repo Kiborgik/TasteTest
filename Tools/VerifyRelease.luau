@@ -14,22 +14,32 @@ local roblox = require("@lune/roblox")
 local releasedPath = process.args[1]
 assert(releasedPath, "pass the path to the downloaded rbxm as the first argument")
 
-local released = roblox.deserializeModel(fs.readFile(releasedPath))[1]
-local localBuild = roblox.deserializeModel(fs.readFile("TasteTest.rbxm"))[1]
+local function loadRoot(path)
+    local roots = roblox.deserializeModel(fs.readFile(path))
+    assert(#roots == 1, ("%s: expected exactly one top-level instance, found %d"):format(path, #roots))
+    local root = roots[1]
+    assert(root.ClassName == "Folder" and root.Name == "TasteTest",
+        ("%s: the top-level instance must be the Folder TasteTest, found %s %s"):format(path, root.ClassName, root.Name))
+    return root
+end
 
-local function collect(inst, prefix, out)
+local function collect(inst, prefix, out, path)
     for _, child in inst:GetChildren() do
+        local key = prefix .. child.Name
         if child.ClassName == "ModuleScript" then
-            out[prefix .. child.Name] = child.Source
+            assert(out[key] == nil, ("%s: duplicate module path %s"):format(path, key))
+            out[key] = child.Source
+        elseif child.ClassName == "Folder" then
+            collect(child, key .. "/", out, path)
         else
-            collect(child, prefix .. child.Name .. "/", out)
+            error(("%s: unexpected %s at %s"):format(path, child.ClassName, key))
         end
     end
     return out
 end
 
-local releasedSources = collect(released, "", {})
-local localSources = collect(localBuild, "", {})
+local releasedSources = collect(loadRoot(releasedPath), "", {}, releasedPath)
+local localSources = collect(loadRoot("TasteTest.rbxm"), "", {}, "TasteTest.rbxm")
 
 local count = 0
 for name, source in releasedSources do

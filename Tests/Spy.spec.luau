@@ -1,8 +1,3 @@
---[[
-    Spy.spec — TasteTest meta-test for TasteTest.spy().
-    Runs under the "TasteTestMeta" scenario.
-]]
-
 return function()
     local TasteTest = require("../Start")
     local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect
@@ -91,9 +86,9 @@ return function()
 
         it("preserves trailing-nil arguments (.n captures real arity)", function()
             local spy = TasteTest.spy()
-            spy("a", nil, "c")           -- 3 args, middle is nil
-            spy("a", "b", nil)           -- 3 args, trailing is nil
-            spy(nil, nil, nil)           -- 3 args, all nil
+            spy("a", nil, "c")
+            spy("a", "b", nil)
+            spy(nil, nil, nil)
             expect(spy.calls[1].n).toBe(3)
             expect(spy.calls[1][1]).toBe("a")
             expect(spy.calls[1][2]).toBe(nil)
@@ -101,6 +96,61 @@ return function()
             expect(spy.calls[2].n).toBe(3)
             expect(spy.calls[2][3]).toBe(nil)
             expect(spy.calls[3].n).toBe(3)
+        end)
+    end)
+
+    describe("TasteTest.spyOn()", function()
+        local Executor = require("../executor")
+        local function double(x) return x * 2 end
+
+        it("records calls and calls through to the original by default", function()
+            local target = { double = double }
+            local spied = TasteTest.spyOn(target, "double")
+            expect(target.double(4)).toBe(8)
+            expect(spied).toHaveBeenCalledWith(4)
+        end)
+
+        it("runs the given implementation instead of the original", function()
+            local target = { double = double }
+            TasteTest.spyOn(target, "double", function() return -1 end)
+            expect(target.double(4)).toBe(-1)
+        end)
+
+        it("restores the original after a test that fails", function()
+            local target = { double = double }
+            local ok = Executor.runTest({}, function()
+                TasteTest.spyOn(target, "double", function() return 0 end)
+                error("test body failed", 0)
+            end, {}, 1, nil)
+            expect(ok).toBe(false)
+            expect(target.double).toBe(double)
+        end)
+
+        it("restores nested spies on one field in reverse order", function()
+            local target = { double = double }
+            Executor.runTest({}, function()
+                TasteTest.spyOn(target, "double")
+                TasteTest.spyOn(target, "double", function() return 0 end)
+            end, {}, 1, nil)
+            expect(target.double).toBe(double)
+        end)
+
+        it("restores an inherited function by removing the field it added", function()
+            local proto = { double = double }
+            local target = setmetatable({}, { __index = proto })
+            Executor.runTest({}, function()
+                TasteTest.spyOn(target, "double", function() return 0 end)
+            end, {}, 1, nil)
+            expect(rawget(target, "double")).toBeNil()
+            proto.double = function() return 1 end
+            expect(target.double(4)).toBe(1)
+        end)
+
+        it.each({
+            { "a frozen table", table.freeze({ double = double }), "double" },
+            { "a field that is not a function", { double = 2 }, "double" },
+        })("refuses $1", function(_, target, key)
+            expect(function() TasteTest.spyOn(target, key) end).toThrow()
         end)
     end)
 end

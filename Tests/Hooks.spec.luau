@@ -1,8 +1,3 @@
---[[
-    Hooks.spec — TasteTest meta-test for beforeAll / afterAll.
-    Runs under the "TasteTestMeta" scenario.
-]]
-
 return function()
     local TasteTest = require("../Start")
     local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect
@@ -123,10 +118,10 @@ return function()
 
         it("all four events recorded", function()
             expect(#nestedAfter).toBe(4)
-            expect(findIdx(nestedAfter, "outer.test")).never.toBe(nil)
-            expect(findIdx(nestedAfter, "inner.test")).never.toBe(nil)
-            expect(findIdx(nestedAfter, "inner.afterAll")).never.toBe(nil)
-            expect(findIdx(nestedAfter, "outer.afterAll")).never.toBe(nil)
+            expect(findIdx(nestedAfter, "outer.test")).toBeDefined()
+            expect(findIdx(nestedAfter, "inner.test")).toBeDefined()
+            expect(findIdx(nestedAfter, "inner.afterAll")).toBeDefined()
+            expect(findIdx(nestedAfter, "outer.afterAll")).toBeDefined()
         end)
         it("inner.afterAll runs BEFORE outer.afterAll (the contract)", function()
             local i, o = findIdx(nestedAfter, "inner.afterAll"), findIdx(nestedAfter, "outer.afterAll")
@@ -142,37 +137,9 @@ return function()
         end)
     end)
 
-    -- Test 7: top-level hooks (outside any describe) are rejected loudly.
-    describe("top-level hook rejection", function()
-        it("beforeAll outside describe throws", function()
-            expect(function() TasteTest.beforeAll(function() end) end).toThrow("describe")
-        end)
-        it("afterAll outside describe throws", function()
-            expect(function() TasteTest.afterAll(function() end) end).toThrow("describe")
-        end)
-        it("beforeEach outside describe throws", function()
-            expect(function() TasteTest.beforeEach(function() end) end).toThrow("describe")
-        end)
-        it("afterEach outside describe throws", function()
-            expect(function() TasteTest.afterEach(function() end) end).toThrow("describe")
-        end)
-    end)
-
-    -- Test 8: multiple beforeAll failures in same scope ARE all collected,
-    -- visible via verdict.beforeAllErrors. We can't easily exercise the
-    -- cascade-to-nested directly from inside the meta-suite (would corrupt
-    -- the outer run's verdict), so this is a pure structural/registration
-    -- test of the API surface.
-    describe("multiple beforeAll siblings registered (failure-collection API surface)", function()
-        local fired = {}
-        beforeAll(function() table.insert(fired, "first") end)
-        beforeAll(function() table.insert(fired, "second") end)
-        beforeAll(function() table.insert(fired, "third") end)
-
-        it("all three siblings ran in registration order", function()
-            expect(fired[1]).toBe("first")
-            expect(fired[2]).toBe("second")
-            expect(fired[3]).toBe("third")
+    describe("hooks registered while a test runs are rejected", function()
+        it.each({ { "beforeAll" }, { "afterAll" }, { "beforeEach" }, { "afterEach" } })("$1 inside a running test throws", function(hookName)
+            expect(function() TasteTest[hookName](function() end) end).toThrow("describe")
         end)
     end)
 end

@@ -1,8 +1,3 @@
---[[
-    StrictTable.spec — TasteTest meta-test for TasteTest.strictTable().
-    Runs under the "TasteTestMeta" scenario.
-]]
-
 return function()
     local TasteTest = require("../Start")
     local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect

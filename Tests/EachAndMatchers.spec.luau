@@ -1,10 +1,6 @@
---[[
-    EachAndMatchers.spec — TasteTest meta-test for it.each / describe.each / toMatchObject.
-    Runs under the "TasteTestMeta" scenario.
-]]
-
 return function()
     local TasteTest = require("../Start")
+    local Matchers = require("../matchers")
     local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect
 
     describe("toMatchObject", function()
@@ -17,15 +13,15 @@ return function()
         end)
 
         it("fails when a key value differs", function()
-            expect(function()
-                expect({ a = 1 }).toMatchObject({ a = 2 })
-            end).toThrow()
+            local ok, misuse = Matchers._evaluate("toMatchObject", { a = 1 }, { a = 2 })
+            expect(ok).toBe(false)
+            expect(misuse).toBe(false)
         end)
 
         it("fails when a required key is missing from actual", function()
-            expect(function()
-                expect({ a = 1 }).toMatchObject({ a = 1, b = 2 })
-            end).toThrow()
+            local ok, misuse = Matchers._evaluate("toMatchObject", { a = 1 }, { a = 1, b = 2 })
+            expect(ok).toBe(false)
+            expect(misuse).toBe(false)
         end)
 
         it("recurses into nested tables (partial-equality semantics)", function()
@@ -39,20 +35,20 @@ return function()
             end).toThrow("user.id")
         end)
 
-        it("fails when actual is not a table", function()
-            expect(function()
-                expect(42).toMatchObject({ a = 1 })
-            end).toThrow()
+        it("reports a non-table actual as misuse", function()
+            local ok, misuse = Matchers._evaluate("toMatchObject", 42, { a = 1 })
+            expect(ok).toBe(false)
+            expect(misuse).toBe(true)
         end)
 
         it("never.toMatchObject — negation pass", function()
             expect({ a = 1 }).never.toMatchObject({ a = 2 })
         end)
 
-        it("never.toMatchObject — negation fail when it would match", function()
-            expect(function()
-                expect({ a = 1, b = 2 }).never.toMatchObject({ a = 1 })
-            end).toThrow()
+        it("never.toMatchObject — negation fails when it would match", function()
+            local ok, misuse = Matchers._evaluate("toMatchObject", { a = 1, b = 2 }, { a = 1 })
+            expect(ok).toBe(true)
+            expect(misuse).toBe(false)
         end)
     end)
 
@@ -196,6 +192,95 @@ return function()
             expect(#describeEachSeen).toBe(2)
             expect(describeEachSeen[1]).toBe("small")
             expect(describeEachSeen[2]).toBe("big")
+        end)
+    end)
+
+    local leadingNilSeen = {}
+    describe("it.each rows with a leading nil", function()
+        it.each({
+            { nil, "value" },
+            { [2] = "keyed" },
+            { "first", "second" },
+        })("row with second value $2", function(...)
+            table.insert(leadingNilSeen, { count = select("#", ...), first = (...), second = select(2, ...) })
+        end)
+    end)
+    describe("it.each rows with a leading nil — verification", function()
+        it("passes the values positionally instead of the row table", function()
+            expect(leadingNilSeen).toEqual({
+                { count = 2, first = nil, second = "value" },
+                { count = 2, first = nil, second = "keyed" },
+                { count = 2, first = "first", second = "second" },
+            })
+        end)
+    end)
+
+    local describeLeadingNilSeen = {}
+    describe.each({ { nil, "describe-value" } })("describe.each leading nil $2", function(...)
+        local count, first, second = select("#", ...), (...), select(2, ...)
+        it("receives the values positionally", function()
+            table.insert(describeLeadingNilSeen, { count = count, first = first, second = second })
+        end)
+    end)
+    describe("describe.each leading nil — verification", function()
+        it("passed nil and the second value to the describe body", function()
+            expect(describeLeadingNilSeen).toEqual({ { count = 2, first = nil, second = "describe-value" } })
+        end)
+    end)
+
+    describe("toEqual compares raw table contents", function()
+        it("ignores fields an __index metatable would synthesize", function()
+            local synthesized = setmetatable({}, { __index = { x = 1 } })
+            local ok = pcall(function() expect(synthesized).toEqual({ x = 1 }) end)
+            assert(not ok, "a synthesized field must not satisfy toEqual")
+            expect(synthesized).never.toEqual({ x = 1 })
+        end)
+
+        it("ignores an __eq metamethod that claims equality", function()
+            local lying = { __eq = function() return true end }
+            local a = setmetatable({ x = 1 }, lying)
+            local b = setmetatable({ x = 2 }, lying)
+            local ok = pcall(function() expect(a).toEqual(b) end)
+            assert(not ok, "a lying __eq must not satisfy toEqual")
+        end)
+
+        it("treats a strict fixture missing an expected key as unequal instead of throwing its guard", function()
+            local strict = setmetatable({ a = 1 }, { __index = function(_, key) error("unknown field " .. tostring(key)) end })
+            local ok, err = pcall(function() expect(strict).toEqual({ a = 1, b = 2 }) end)
+            assert(not ok, "a missing key must fail toEqual")
+            assert(string.find(tostring(err), "unknown field", 1, true) == nil, "the fixture guard must not run during comparison")
+            expect(strict).never.toEqual({ a = 1, b = 2 })
+        end)
+
+        it("applies raw equality inside nested tables and containment", function()
+            local nested = { inner = setmetatable({}, { __index = { x = 1 } }) }
+            expect(nested).never.toEqual({ inner = { x = 1 } })
+            expect({ setmetatable({}, { __index = { x = 1 } }) }).never.toContain({ x = 1 })
+        end)
+    end)
+
+    describe("negated matchers reject invalid usage", function()
+        it.each({
+            { "toThrow on a non-function", function() expect(5).never.toThrow() end },
+            { "toThrow with a malformed pattern", function() expect(function() error("boom") end).never.toThrow("[") end },
+            { "toHaveBeenCalled on a non-spy", function() expect(5).never.toHaveBeenCalled() end },
+            { "toHaveBeenCalledTimes with a non-number", function() expect(TasteTest.spy()).never.toHaveBeenCalledTimes("x") end },
+            { "toBeGreaterThan on a non-number", function() expect("5").never.toBeGreaterThan(1) end },
+            { "toContain on a non-table", function() expect(5).never.toContain(1) end },
+            { "toMatchObject on a non-table", function() expect(5).never.toMatchObject({}) end },
+            { "toBeCloseTo with fractional digits", function() expect(1).never.toBeCloseTo(2, 0.001) end },
+        })("$1 throws", function(_, misuse)
+            local ok = pcall(misuse)
+            assert(not ok, "invalid usage must throw under .never")
+        end)
+
+        it("keeps valid negations passing", function()
+            expect(function() end).never.toThrow()
+            expect(function() error("boom") end).never.toThrow("other")
+            expect(TasteTest.spy()).never.toHaveBeenCalled()
+            expect(1).never.toBeGreaterThan(2)
+            expect({ 1 }).never.toContain(2)
+            expect(1).never.toBeCloseTo(2, 3)
         end)
     end)
 end

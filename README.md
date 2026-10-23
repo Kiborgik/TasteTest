@@ -17,7 +17,7 @@ end)
 
 ## Why TasteTest
 
-Setup is the main difference. Copy the folder into `ReplicatedStorage`, write a ModuleScript named `Something.spec`, and call `runAll`; there is no project file or package manager involved. The AI-first part is [SKILL.md](SKILL.md), an agent-facing guide in the Agent Skills format, so a coding agent can write specs, run suites, and debug failures without reverse-engineering the API from source.
+Setup is the main difference. Copy the folder into `ReplicatedStorage`, write a ModuleScript named `Something.spec`, and call `runAll`; there is no project file or package manager involved. The AI-first part is [SKILL.md](skills/tastetest/SKILL.md), an agent-facing guide in the Agent Skills format, so a coding agent can write specs, run suites, and debug failures without reverse-engineering the API from source.
 
 How it compares with the alternatives:
 
@@ -31,11 +31,11 @@ How it compares with the alternatives:
 | Yield-safe tests with timeouts | yes | yes | partial | n/a |
 | Built-in warning gate (fail on unexpected warn) | yes | no | no | no |
 | Bundled AI agent skill | yes | no | no | no |
-| Battle-tested at scale | drives a 1400+ test suite in one shipped game | all of Roblox's internal apps | legacy, maintenance mode | huge, outside Roblox |
+| Battle-tested at scale | runs the whole test suite of a Roblox game in active development | all of Roblox's internal apps | legacy, maintenance mode | huge, outside Roblox |
 
 **Use Jest Lua instead** if you need snapshot testing, module mocking (`jest.mock`), or fake timers, or if your team wants to standardize on Roblox's internal tooling. TasteTest leaves those features out so that it can stay a drop-in folder.
 
-A practical consequence of the drop-in model: you vendor the framework. The copy in your place is yours, an abandoned upstream cannot break your tests, and at five short modules it is small enough to patch yourself if you ever need to.
+Because you copy the folder in, the copy in your place is yours. Nothing upstream can break your tests, and the modules are short enough to fix yourself if you ever need to.
 
 ## Installation
 
@@ -103,23 +103,39 @@ This repository tests itself that way on every push (see `.github/workflows/ci.y
 
 | Field | Meaning |
 |---|---|
-| `ok` | `true` when no test failed |
+| `ok` | `true` when no test failed, no `beforeAll`/`afterAll` hook threw and at least one test ran |
+| `focused` | `true` when a `.only` was registered |
 | `passed`, `failed`, `skipped`, `totalTests` | counts |
 | `durationSec` | suite duration (CPU time via os.clock; yield-heavy suites under-report) |
-| `failures` | list of `{ path, file, error }` with composed `describe > it` paths |
-| `beforeAllErrors`, `afterAllErrors` | hook errors (afterAll errors do not fail tests) |
+| `failures` | list of `{ kind, path, file, error }` with composed `describe > it` paths; `kind` is `test`, `placeholder`, `beforeAll`, `noTests`, `focus` or `warningGate` |
+| `beforeAllErrors`, `afterAllErrors` | hook errors (they make `ok` false without failing individual tests) |
 | `warnings` | registration-time warnings, for example a bad `it.each` name template |
 | `capturedWarnings`, `expectedWarnings`, `unexpectedWarnings`, `warningsClean` | the warning gate (below) |
 
-`runAll` options: `{ wait = fn, timeout = seconds, expectedWarnings = list, strictWarnings = bool, capturedWarnings = buffer }`. `wait` is the scheduler used for yielding tests (defaults to the global `task.wait` inside Roblox). `timeout` is the default per-test timeout, 5 seconds when omitted. `runAll` is guarded against reentrancy.
+`runAll(root, options)` takes these options, all optional:
+
+| Option | What it does |
+|---|---|
+| `wait` | The function used to wait while a test yields. Inside Roblox it defaults to `task.wait`. |
+| `timeout` | How many seconds a test, `beforeAll` or `afterAll` may take. Default 5. |
+| `expectedWarnings`, `strictWarnings` | The warning gate, see below. |
+| `capturedWarnings` | Warnings collected by the caller, for runs outside Roblox. |
+| `passWithNoTests` | Allow a run with no tests. Without it, an empty run fails. |
+| `forbidOnly` | Fail the run if any test or block uses `.only`. Useful in CI. |
+| `filter` | A function that gets each test's `describe > it` path and returns true to run it. |
+
+Only one `runAll` can run at a time.
 
 ### What failures look like
 
-Each entry in `verdict.failures` carries the composed describe-to-test path and a message written to be acted on. Deep-equality failures name the first differing path inside the compared tables, a hung test reports its timeout instead of freezing the suite, and the warning gate reports what it caught:
+Each entry in `verdict.failures` has the full `describe > it` path and a message that says what went wrong. An assertion failure starts with the spec line that asserted and ends with a `--TRACE--` block. Deep-equality failures name the first differing path inside the compared tables, a hung test reports its timeout instead of freezing the suite, and the warning gate reports what it caught:
 
 ```
 Mining.calculateDrop > applies the luck bonus
-  expected deep-equal: at drops.bonus: expected 2, got 1 (actual={base=1, bonus=1} expected={base=1, bonus=2})
+  ReplicatedStorage.Mining.spec:14: expected deep-equal: at drops.bonus: expected 2, got 1 (actual={base=1, bonus=1} expected={base=1, bonus=2})
+  --TRACE--
+  ReplicatedStorage.TasteTest.matchers:296
+  ReplicatedStorage.Mining.spec:14
 
 SellSystem > pays out after the remote round-trip
   timed out after 5.0s
@@ -131,7 +147,7 @@ SellSystem > pays out after the remote round-trip
 
 ### The warning gate
 
-Warnings often point at real problems that a passing test count hides, so TasteTest treats warning output as part of the verdict. Every warning captured during the run is classified against an allowlist of expected patterns (plain substring matching, with an optional reason for documentation), and with `strictWarnings = true` any unexpected warning fails the run with a `(warning gate)` entry in `failures`.
+Warnings often point at real problems that a green test count hides, so TasteTest counts them as part of the result. Every warning printed during the run is compared with your list of expected warnings (plain text matching, with an optional reason). With `strictWarnings = true`, any warning that is not on the list fails the run with a `(warning gate)` entry in `failures`.
 
 ```lua
 local verdict = TasteTest.runAll(root, {
@@ -142,7 +158,7 @@ local verdict = TasteTest.runAll(root, {
 })
 ```
 
-Inside Roblox, capture is automatic (LogService, so engine warnings like bad asset ids are caught too). Under Lune the entry script installs a small entry-level `warn` override and passes the buffer via `capturedWarnings`; `Tests/RunInLune.luau` shows the pattern.
+Inside Roblox this happens by itself through LogService, so engine warnings such as a bad asset id are caught too. In Lune, your entry script replaces `warn` with a function that collects the messages and passes the list as `capturedWarnings`; `Tests/RunInLune.luau` shows how.
 
 ## API
 
@@ -153,12 +169,15 @@ Inside Roblox, capture is automatic (LogService, so engine warnings like bad ass
 | `describe(name, fn)` | Group block. Names compose into `outer > inner > test` paths in failure output. |
 | `describe.skip(name, fn)` | Skip every test inside the block. |
 | `describe.only(name, fn)` | Run only this block (and other `.only` blocks). Everything else is reported as skipped. |
-| `describe.each(rows)(nameFmt, fn)` | One `describe` per row. |
-| `it(name, fn, opts?)` | Register a test. `opts = { timeout = seconds }` raises the per-test timeout for yielding tests. |
+| `describe.each(rows)(nameFmt, fn)` | One `describe` per row; `.skip` and `.only` variants. |
+| `it(name, fn, opts?)` | Register a test. `opts = { timeout = seconds }` raises the per-test timeout for yielding tests. The name must be a string. |
 | `it.skip(name, fn)` | Skip this test. |
 | `it.only(name, fn)` | Run only this test (and other `.only` tests). |
-| `it.each(rows)(nameFmt, fn)` | One test per row. |
-| `beforeAll(fn)` / `afterAll(fn)` | Run once per enclosing `describe`. `afterAll` always runs, even when `beforeAll` failed. |
+| `it.failing(name, fn)` | A known bug kept visible: passes while the body fails, fails once the body passes; a failing cleanup still fails it. |
+| `onTestFinished(fn)` | Called inside a test: `fn` runs after the test and its `afterEach` hooks, in reverse registration order, even when the test failed. Register a restore right where you patch. |
+| `spyOn(target, key, impl?)` | Called inside a test or per-test hook: replaces `target[key]` with a recording spy (calling `impl`, or the original when omitted) and restores the original when the test finishes. |
+| `it.each(rows)(nameFmt, fn)` | One test per row; `.skip`, `.only` and `.failing` variants. |
+| `beforeAll(fn)` / `afterAll(fn)` | Run once per enclosing `describe`, under the suite timeout. `afterAll` always runs, even when `beforeAll` failed. A block whose tests are all excluded by focus, skip or filter skips both. |
 | `beforeEach(fn)` / `afterEach(fn)` | Run around every test in the enclosing `describe` and its descendants. |
 
 Hook ordering for nested describes:
@@ -168,11 +187,11 @@ outer.beforeAll > inner.beforeAll > outer.beforeEach > inner.beforeEach
 > test body > inner.afterEach > outer.afterEach > inner.afterAll > outer.afterAll
 ```
 
-If a `beforeAll` throws, the tests in its scope are marked failed (not skipped) with the message `beforeAll failed: <error>`. `afterEach` always runs, even when the test failed or timed out, and an `afterEach` failure fails the test without masking the test's own error.
+Tests and nested describes run in declaration order. If a `beforeAll` throws, the tests in its scope are marked failed (not skipped) with the message `beforeAll failed: <error>`. `afterEach` always runs, even when the test failed or timed out, and an `afterEach` failure fails the test without masking the test's own error. Registration closes when the run starts: calling `it`, `describe` or a hook from inside a test raises.
 
 ### Yield-safe tests and timeouts
 
-Each test body runs inside a watchdog coroutine. A test that yields (`task.wait`, `WaitForChild`, a remote round-trip) is waited on by the scheduler up to its timeout, and a test that never finishes fails with `timed out after Ns` instead of hanging the suite. Errors thrown after a yield are still captured and attributed to the right test.
+Each test and each hook runs in its own coroutine with a timeout. A test that yields (`task.wait`, `WaitForChild`, a remote round-trip) is checked once per frame, and if it never finishes it fails with `timed out after Ns` instead of freezing the run. A loop that never yields cannot be stopped this way. An error thrown after a yield still counts against the right test, and a check that fails on another thread (a signal handler or `task.spawn`) fails the test that is running.
 
 ```lua
 it("waits for the round-trip", function()
@@ -187,9 +206,12 @@ end, { timeout = 30 })
 expect(actual).toBe(expected)                   -- strict equality (==)
 expect(actual).toEqual(expected)                -- deep equality by keys/values (metatables ignored), diff in the failure message
 expect(actual).toMatchObject(subset)            -- partial equality, extra fields in actual are fine
-expect(actual).toBeCloseTo(expected, numDigits) -- float comparison, numDigits defaults to 10
+expect(actual).toBeCloseTo(expected, numDigits) -- float comparison, numDigits (whole decimal places) defaults to 10
 expect(actual).toBeTruthy()
 expect(actual).toBeFalsy()
+expect(actual).toBeNil()                        -- actual == nil, the failure shows the value
+expect(actual).toBeDefined()                    -- actual ~= nil (false counts as defined)
+expect(instance).toHaveAttribute(name, value)   -- GetAttribute(name) == value; omit value to check presence
 expect(actual).toBeGreaterThan(n)
 expect(actual).toBeGreaterThanOrEqual(n)
 expect(actual).toBeLessThan(n)
@@ -200,6 +222,9 @@ expect(spy).toHaveBeenCalled()
 expect(spy).toHaveBeenCalledTimes(n)
 expect(spy).toHaveBeenCalledWith(...)           -- deep equality on args, nil-aware by position
 expect(actual).never.toBe(forbidden)            -- .never negates any matcher
+expect.soft(actual).toBe(expected)              -- records a failure and keeps going; the test fails at the end
+expect.assertions(n)                            -- the test fails unless exactly n assertions ran
+expect.hasAssertions()                          -- the test fails if no assertion ran (callbacks that never fired)
 ```
 
 `toEqual` and `toMatchObject` failures name the path of the first difference, for example `at a.b.c: expected 2, got 1` or `at b: missing, expected 2`.
@@ -216,7 +241,7 @@ end)
 expect(4).toBeEven()
 ```
 
-Matcher signature: `(actual, ...args) -> (ok: boolean, message: string)`. Registered matchers automatically work with `.never`.
+A matcher gets `(actual, ...args)` and returns `ok`, a message (a string, or a function that builds the string), and optionally a third value. Every matcher works with `.never` automatically. Return `true` as the third value when the matcher was used the wrong way, for example with the wrong type of value: the check then fails both with and without `.never`, instead of `.never` turning the mistake into a pass. To replace a built-in matcher, call `addMatcher(name, fn, { override = true })`. `TasteTest.matcherUtils` gives you `equals`, `diff`, `format` and `formatError`, the same helpers the built-in matchers use.
 
 ### Parameterized tests
 
@@ -238,7 +263,7 @@ it.each({
 end)
 ```
 
-`.skip` and `.only` propagate to all rows: `it.each(rows).skip(...)`.
+Modifiers propagate to all rows: `it.each(rows).skip(...)`, `.only(...)`, `.failing(...)`.
 
 ### Spies
 
@@ -256,9 +281,17 @@ Each entry in `.calls` is a `table.pack` result (`{ n = 2, "a", 1 }`), so explic
 
 For per-call return sequences, pass an `impl` closure that closes over an index. There is intentionally no `mockReturnValueOnce` chain API.
 
+`TasteTest.spyOn(module, "fn", impl?)` swaps `module.fn` for a spy during the running test and returns the spy. Without `impl` the spy calls the original, so behavior stays the same and the calls are only recorded. The original comes back when the test ends, whether it passed or failed. `spyOn` refuses frozen tables, fields that are not functions, and calls made outside a test or a per-test hook.
+
+```lua
+local notify = TasteTest.spyOn(NotificationHub, "notify", function() end)
+banner:show(item)
+expect(notify).toHaveBeenCalledTimes(1)
+```
+
 ### Strict-table fixtures
 
-`TasteTest.strictTable(name, canonicalKeys, factory)` produces a fixture factory whose tables error on reads of non-canonical keys and reject unknown override keys at construction. This catches fixture drift at the point of mistake instead of as a confusing downstream failure.
+`TasteTest.strictTable(name, knownKeys, factory)` makes a fixture factory. Reading a key that is not in `knownKeys` raises an error, and so does passing an unknown key as an override. A typo in a test fixture then fails right where it is, instead of causing a confusing failure somewhere else.
 
 ```lua
 local makePlayerData = TasteTest.strictTable("playerData", {
@@ -289,7 +322,7 @@ Which entry point an agent needs depends on where it lives:
 
 The Assistant reads the spec recipe, the matcher list, and the known mistakes from the module, writes the `.spec` files next to your code, and runs the suite from the command bar.
 
-**Filesystem agents** (Claude Code, Cursor, and similar) get [SKILL.md](SKILL.md), an agent-facing guide in the Agent Skills format: the spec recipe, run recipes for both runtimes, verdict interpretation, and the most common mistakes. Claude Code users can copy or symlink the folder under `.claude/skills/tastetest/`. The `references/` folder holds the detailed API docs it links to ([matchers](references/matchers.md), [spies and fixtures](references/spies-and-fixtures.md), [debugging](references/debugging.md)); they double as the human reference documentation.
+**Agents that work with files** (Claude Code, Cursor and similar) get [skills/tastetest](skills/tastetest/SKILL.md), a guide in the Agent Skills format. It shows how to write a spec, how to run it in Roblox and in Lune, how to read the verdict, and the most common mistakes. The folder stands on its own, so you can copy it into an agent's skills folder (for Claude Code, `.claude/skills/tastetest/`) without the framework code. Its `references/` folder has the detailed API pages ([matchers](skills/tastetest/references/matchers.md), [spies and fixtures](skills/tastetest/references/spies-and-fixtures.md), [debugging](skills/tastetest/references/debugging.md)), which are also the reference docs for people.
 
 ## Testing the framework itself
 
@@ -300,14 +333,20 @@ The `Tests/` folder contains TasteTest's own spec suite. Inside Roblox, point `r
 ```
 TasteTest/
   Start.luau        public API entry, require this
-  runner.luau       spec discovery, execution, hooks, watchdog timeouts
+  runner.luau       runAll and the verdict
+  registry.luau     describe/it/hooks and spec collection
+  executor.luau     running tests and hooks, watchdog timeouts
+  capture.luau      warning and error capture, warning classification
+  context.luau      per-test assertion state and thread ownership
   matchers.luau     expect(), matcher registry, failure diffs
+  format.luau       value and error formatting
   spy.luau          call recorder
+  spyOn.luau        swaps a module function for a spy during one test
   strictTable.luau  strict fixture factory
   GUIDE.luau        in-place agent guide for Studio assistants
-  SKILL.md          agent-facing guide (Agent Skills format)
-  references/       detailed API and debugging docs
-  Tests/            the framework's own specs (+ RunInLune.luau entry)
+  skills/tastetest/ agent-facing guide (Agent Skills format) and references
+  Tests/            the framework's own specs, SelfCheck, Suite and the RunInLune.luau entry
+  Tools/            release build and verification
 ```
 
 ## Contributing

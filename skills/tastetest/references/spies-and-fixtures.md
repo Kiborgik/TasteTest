@@ -38,9 +38,25 @@ local stub, stubFn = TasteTest.spy(function()
 end)
 ```
 
+### Spying on a module function
+
+`TasteTest.spyOn(target, key, impl?)` replaces `target[key]` with the recording function for the running test and returns the spy table:
+
+```lua
+local notify = TasteTest.spyOn(NotificationHub, "notify", function() end)
+banner:show(item)
+expect(notify).toHaveBeenCalledTimes(1)
+expect(notify.calls[1][1].lane).toBe("toast")
+```
+
+- Without `impl` it calls through to the original, so behaviour is unchanged and only recorded.
+- The original comes back when the test ends, whether it passed or failed. Two spies on the same field are undone newest first. If the target only inherits the function through `__index`, the spy is put directly on the target and removed again afterwards. Call `spyOn` inside a test or a per-test hook such as `beforeEach`, never directly inside `describe`.
+- It refuses a frozen table, a field that is not a function, and an `impl` that is not a function.
+- Code that captured the function before the test (`local notify = Hub.notify` at module load) keeps the original; spy on the table the code looks up at call time, or inject the dependency.
+
 ## Strict-table fixtures
 
-`TasteTest.strictTable(name, canonicalKeys, factory)` builds fixture factories that fail loudly at the point of mistake instead of producing confusing downstream failures:
+`TasteTest.strictTable(name, knownKeys, factory)` builds fixture factories that fail right where a mistake happens, instead of causing a confusing failure somewhere later:
 
 ```lua
 local makePlayerData = TasteTest.strictTable("playerData", {
@@ -57,8 +73,8 @@ end)
 Two protections:
 
 1. Construction rejects unknown override keys: `makePlayerData({ coinz = 1 })` errors immediately, naming the factory and the bad key. This catches test typos.
-2. Reads of non-canonical keys error: `d.unknwon` errors instead of silently returning nil. This catches drift when the real data shape changes and the fixture didn't.
+2. Reading a key that is not in `knownKeys` errors: `d.unknwon` raises instead of quietly returning nil. This catches the case where the real data changed and the fixture was not updated.
 
-Escape hatches: raw assignment (`d.x = 1`) and `pairs(d)` iteration bypass the read check, so production code that enumerates the table still works. The strict read check applies to string keys only; numeric or other non-string indexing returns nil without erroring, so array-shaped data inside a fixture is not drift-protected.
+Ways around it: assigning (`d.x = 1`) and looping with `pairs(d)` skip the check, so game code that loops over the table still works. Only string keys are checked; reading a number key (or any other non-string key) returns nil without an error, so list-shaped data inside a fixture is not protected.
 
 Use a strict factory whenever more than one spec constructs the same shaped data. One factory per data shape, defined in a shared fixtures module, is easier to keep current than hand-built tables scattered across specs.

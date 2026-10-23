@@ -11,7 +11,6 @@
 ]]
 
 local fs = require("@lune/fs")
-local process = require("@lune/process")
 local roblox = require("@lune/roblox")
 local Instance = roblox.Instance
 
@@ -38,9 +37,29 @@ local function addModulesFromDir(dir, parent)
     return count
 end
 
+local CORE_MODULES = {
+    "Start", "GUIDE", "capture", "context", "executor", "format", "matchers", "registry", "runner", "spy", "spyOn", "strictTable",
+}
+
+local function addCoreModules(parent)
+    local onDisk = {}
+    for _, fileName in fs.readDir(".") do
+        if fileName:sub(-5) == ".luau" then onDisk[fileName:sub(1, -6)] = true end
+    end
+    for _, name in CORE_MODULES do
+        assert(onDisk[name], "core module is listed but missing on disk (run from the repo root): " .. name)
+        moduleFromFile(name .. ".luau", name).Parent = parent
+        onDisk[name] = nil
+    end
+    for name in onDisk do
+        error("root .luau file is not in the core module manifest: " .. name)
+    end
+    return #CORE_MODULES
+end
+
 local root = Instance.new("Folder")
 root.Name = "TasteTest"
-local coreCount = addModulesFromDir(".", root)
+local coreCount = addCoreModules(root)
 
 local tests = Instance.new("Folder")
 tests.Name = "Tests"
@@ -75,7 +94,3 @@ for name in unpacked do
 end
 
 print(("%s: %d core + %d test modules, %d sources verified"):format(OUTPUT, coreCount, testCount, verified))
-if coreCount < 5 then
-    print("expected at least 5 core modules; did this run from the repo root?")
-    process.exit(1)
-end
