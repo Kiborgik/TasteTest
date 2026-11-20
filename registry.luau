@@ -60,8 +60,8 @@ local function addDescribe(name, fn, flags, level)
     local problem = argumentProblem("describe", name, fn)
     if problem then error(problem, level) end
     local node = newDescribe(run, name, flags)
-    if node.only then run.hasOnly = true end
     local hadOnly = run.hasOnly
+    if node.only then run.hasOnly = true end
     table.insert(run.stack[#run.stack].items, node)
     table.insert(run.stack, node)
     local ok, err = pcall(fn)

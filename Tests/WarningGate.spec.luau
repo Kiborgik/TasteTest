@@ -62,4 +62,21 @@ return function()
             expect(true).toBeTruthy()
         end)
     end)
+
+    describe("suite policy", function()
+        local Suite = require("./Suite")
+        local function verdictWith(overrides)
+            local verdict = { expectedWarnings = { "allowlisted" }, warnings = {}, focused = false }
+            for key, value in pairs(overrides) do verdict[key] = value end
+            return verdict
+        end
+
+        it("accepts a full, unfocused verdict", function()
+            expect(#Suite.problems(verdictWith({}), {})).toBe(0)
+        end)
+
+        it("rejects a focused verdict as a partial suite", function()
+            expect(#Suite.problems(verdictWith({ focused = true }), {})).toBe(1)
+        end)
+    end)
 end

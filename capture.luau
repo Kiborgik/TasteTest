@@ -34,10 +34,14 @@ function Capture.install(warnings, errors, waitFn)
         end
     end)
     return function()
+        local settled, settleError = true, nil
         if waitFn then
-            for _ = 1, SETTLE_FRAMES do waitFn() end
+            settled, settleError = pcall(function()
+                for _ = 1, SETTLE_FRAMES do waitFn() end
+            end)
         end
         connection:Disconnect()
+        if not settled then error(settleError, 0) end
     end
 end
 

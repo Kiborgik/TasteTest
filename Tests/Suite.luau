@@ -17,6 +17,9 @@ end
 
 function Suite.problems(verdict, selfCheckFailures)
     local problems = {}
+    if verdict.focused then
+        table.insert(problems, "focused run: a .only limited the suite to a subset")
+    end
     if #verdict.expectedWarnings < 1 then
         table.insert(problems, "warning capture broke: WarningGate.spec's allowlisted warn was not captured")
     end

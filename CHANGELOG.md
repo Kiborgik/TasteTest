@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### Fixed
+
+- A `describe.only` that throws while it registers its tests now cancels its own focus, so the rest of the run still runs. Before, the focus stayed on and every other test was skipped.
+- When the wait function passed to `runAll` throws, the test fails with `scheduler failed` instead of the error escaping the run. Its cleanups still run, the test context is cleared, and log capture still disconnects.
+
+### Internal and docs
+
+- `Tests/Suite.luau` reports a focused run as a problem, so CI and the Studio meta-suite fail when a `.only` limits the suite.
+- The release model carries the `LICENSE` text as a `LICENSE` ModuleScript, so the notice travels with every copy.
+- The build's round-trip check and `Tools/VerifyRelease.luau` share `Tools/PackageTree.luau`, which also rejects anything placed under a ModuleScript.
+
 ## 0.3.0 (2026-10-23)
 
 This release changes some behavior that existing suites can notice. Read "Changed" before you upgrade.

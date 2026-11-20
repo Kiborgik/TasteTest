@@ -213,5 +213,31 @@ return function(TasteTest, wait)
     check("a filter runs only the matching tests",
         verdict.ok == true and verdict.passed == 1 and verdict.skipped == 1, verdict)
 
+    verdict = run({
+        spec("plain sibling", function() it("plain runs", function() end) end),
+        spec("throwing focus", function()
+            describe.only("focused block", function()
+                it("inside", function() end)
+                error("focused describe broke")
+            end)
+        end),
+    })
+    check("a throwing describe.only cancels its own focus and keeps its failure",
+        verdict.ok == false and verdict.passed == 1 and verdict.failed == 1 and verdict.skipped == 0
+            and verdict.focused == false, verdict)
+
+    local schedulerCleanupRan = false
+    local schedulerReturned, schedulerVerdict = pcall(run, { spec("throwing scheduler", function()
+        describe("block", function()
+            TasteTest.afterEach(function() schedulerCleanupRan = true end)
+            it("yields", function() coroutine.yield() end)
+        end)
+    end) }, { wait = function() error("scheduler broke") end, timeout = 1 })
+    local contextCleared = not pcall(function() expect.soft(1) end)
+    check("a throwing scheduler still runs cleanups and clears the test context",
+        schedulerCleanupRan and contextCleared
+            and (not schedulerReturned or (schedulerVerdict.ok == false and schedulerVerdict.failed == 1)),
+        schedulerReturned and schedulerVerdict or { ok = "threw", beforeAllErrors = {}, afterAllErrors = {} })
+
     return failures
 end

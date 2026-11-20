@@ -10,6 +10,7 @@
 local fs = require("@lune/fs")
 local process = require("@lune/process")
 local roblox = require("@lune/roblox")
+local PackageTree = require("./PackageTree")
 
 local releasedPath = process.args[1]
 assert(releasedPath, "pass the path to the downloaded rbxm as the first argument")
@@ -23,23 +24,8 @@ local function loadRoot(path)
     return root
 end
 
-local function collect(inst, prefix, out, path)
-    for _, child in inst:GetChildren() do
-        local key = prefix .. child.Name
-        if child.ClassName == "ModuleScript" then
-            assert(out[key] == nil, ("%s: duplicate module path %s"):format(path, key))
-            out[key] = child.Source
-        elseif child.ClassName == "Folder" then
-            collect(child, key .. "/", out, path)
-        else
-            error(("%s: unexpected %s at %s"):format(path, child.ClassName, key))
-        end
-    end
-    return out
-end
-
-local releasedSources = collect(loadRoot(releasedPath), "", {}, releasedPath)
-local localSources = collect(loadRoot("TasteTest.rbxm"), "", {}, "TasteTest.rbxm")
+local releasedSources = PackageTree.collect(loadRoot(releasedPath), "", {}, releasedPath)
+local localSources = PackageTree.collect(loadRoot("TasteTest.rbxm"), "", {}, "TasteTest.rbxm")
 
 local count = 0
 for name, source in releasedSources do

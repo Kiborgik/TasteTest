@@ -13,6 +13,7 @@
 local fs = require("@lune/fs")
 local roblox = require("@lune/roblox")
 local Instance = roblox.Instance
+local PackageTree = require("./PackageTree")
 
 local OUTPUT = "TasteTest.rbxm"
 
@@ -61,6 +62,10 @@ local root = Instance.new("Folder")
 root.Name = "TasteTest"
 local coreCount = addCoreModules(root)
 
+local notice = moduleFromFile("LICENSE", "LICENSE")
+notice.Source = "return [==[\n" .. notice.Source .. "]==]\n"
+notice.Parent = root
+
 local tests = Instance.new("Folder")
 tests.Name = "Tests"
 tests.Parent = root
@@ -71,18 +76,8 @@ fs.writeFile(OUTPUT, roblox.serializeModel({ root }))
 -- Round-trip verification: read the file back and compare structure + bytes.
 local readBack = roblox.deserializeModel(fs.readFile(OUTPUT))
 assert(#readBack == 1 and readBack[1].Name == "TasteTest", "round-trip: root folder missing")
-local function collectSources(instance, prefix, out)
-    for _, child in instance:GetChildren() do
-        if child.ClassName == "ModuleScript" then
-            out[prefix .. child.Name] = child.Source
-        else
-            collectSources(child, prefix .. child.Name .. "/", out)
-        end
-    end
-    return out
-end
-local packed = collectSources(root, "", {})
-local unpacked = collectSources(readBack[1], "", {})
+local packed = PackageTree.collect(root, "", {}, "packed")
+local unpacked = PackageTree.collect(readBack[1], "", {}, OUTPUT)
 local verified = 0
 for name, source in packed do
     assert(unpacked[name] ~= nil, "round-trip: missing module " .. name)

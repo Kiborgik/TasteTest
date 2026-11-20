@@ -33,7 +33,11 @@ function Executor.runFn(fn, timeoutSec, waitFn)
     end
     local elapsed = 0
     while not done and elapsed < timeoutSec do
-        local waited = waitFn()
+        local waitOk, waited = pcall(waitFn)
+        if not waitOk then
+            coroutine.close(co)
+            return false, "scheduler failed: " .. tostring(waited)
+        end
         elapsed += if type(waited) == "number" and waited > 0 then waited else FRAME_SECONDS
     end
     if not done then
