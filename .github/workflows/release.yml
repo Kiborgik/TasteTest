@@ -25,7 +25,12 @@ jobs:
       - name: Build model file
         run: ./lune run Tools/BuildRbxm.luau
 
+      - name: Take the notes from the changelog
+        run: |
+          awk -v version="${GITHUB_REF_NAME#v}" '/^## / { found = ($2 == version); next } found' CHANGELOG.md > notes.md
+          grep -q '[^[:space:]]' notes.md
+
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" TasteTest.rbxm --title "$GITHUB_REF_NAME" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" TasteTest.rbxm --title "$GITHUB_REF_NAME" --notes-file notes.md --generate-notes

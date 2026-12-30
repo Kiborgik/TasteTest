@@ -151,5 +151,5 @@ Versions follow semver. A change that can turn a green suite red bumps the major
 
 1. Rename the Unreleased heading to the new version and date, for example `## 0.3.0 (2026-10-23)`.
 2. Commit, then create and push the tag: `git tag v0.3.0` and `git push origin v0.3.0`.
-3. The release workflow runs the tests in Lune, builds `TasteTest.rbxm` with `Tools/BuildRbxm.luau`, and attaches it to a new GitHub release.
+3. The release workflow runs the tests in Lune, builds `TasteTest.rbxm` with `Tools/BuildRbxm.luau`, and attaches it to a new GitHub release. The text of the release is the version's section of `CHANGELOG.md`, and without such a section the workflow stops.
 4. Optionally, download the release file and compare it with a local build using `Tools/VerifyRelease.luau`.
