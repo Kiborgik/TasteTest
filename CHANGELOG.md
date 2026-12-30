@@ -1,6 +1,63 @@
 # Changelog
 
-## Unreleased
+## 1.0.0 (2026-12-30)
+
+Delete the old folder, copy the new one in and restart Studio. Until then Studio keeps the old modules.
+
+### Breaking
+
+- `it.failing` needs the name of the check that fails today: `it.failing(name, fn, { check = "refund" })` with `expect.named("refund", x)`. Before, any error counted, even a broken setup.
+- A test without a check fails. Pass `{ checks = false }` when it has none on purpose.
+- A failed check that a `pcall` caught still fails the test. Use `expect(fn).toThrow()` for a check that should fail. It forgives only the check that the function itself threw, not one that a `pcall` inside it caught.
+- In Roblox, an error in any script during a test fails that test. With real players that includes their own scripts. List the ones that belong to it in `expectedErrors`.
+- Spies keep a copy of the tables they were given. A check for the very same table has to compare the contents instead.
+- Known bugs are counted in `knownBugs` and no longer in `passed`.
+- An option that doesn't exist is an error, in every call that takes options. Before, a typo such as `strictWarning` did nothing.
+- Two tests with the same full name fail the run. Rename one, or give it an `id`.
+- Loading a spec has the same time limit as a test. A spec that waits forever fails with its name, and the others still run.
+- `spyOn` always puts the original function back, also when the code replaced the spy during the test.
+- With `strictWarnings`, a mistake in how a spec is written fails the run too, for example an `it.each` name with a `$word` that a row doesn't have. If it's on purpose, list it in `expectedWarnings`.
+
+### Added
+
+- `TasteTest.studio.start`, `check` and `stop` run a suite in a fresh Studio session without blocking the caller, so an AI tool call can't time out. Runs are kept until Studio closes.
+- `studio.start` can run only what failed last time, chosen tests or files, or one part of a split. A chosen test or file that doesn't exist fails the run. A file name can have its folder: `Trading/Shop.spec`.
+- `studio.start` with `muted = true` plays a session without sound.
+- `TasteTest.report` gives a short text with only what matters, and the line to run a failed test again.
+- `TasteTest.timeline`, `TasteTest.ctrf` and `TasteTest.panel` show the same run as a web page, a CTRF table and a panel in the game.
+- `onEvent` in `runAll` gets every step of a run as it happens.
+- `TasteTest.multiplayer` runs one test with simulated players, or with real ones in Studio windows. It logs every message and checks its size. With simulated players it can also lose, delay, repeat or swap one.
+- `TasteTest.simulate` gives you the same simulated players inside a normal `it`.
+- `studio.start` with `network = "3g"` plays over a slow connection. `devices` repeats the run on simulated phones, tablets or consoles.
+- Real players can click, tap, type, hold, scroll, walk, use prompts, or play at random from a seed.
+- Real players are test accounts. `account = "mine"` plays one player as yourself, with your own save. Simulated devices need it.
+- `TasteTest.fakeDataStoreService` and `TasteTest.fakePurchases` fail, repeat or answer late when the test says so. A fault that never happened fails the test. The fake data store has ordered stores too.
+- Messages and saves in a simulated test change tables the way Roblox does: a list ends at its first gap, and other number keys turn into text.
+- `TasteTest.clock` is a clock the test moves. `clock.install` gives it to code that calls `task.wait` or `os.time` itself.
+- `TasteTest.race` runs a test with things due at the same moment in other orders, and gives a seed to repeat a failure.
+- `expect.eventually` and `expect.always` wait for a check to pass or to stay true. A failure shows the name, the last value and the time.
+- `expect.any`, `expect.closeTo` and other flexible values work inside tables.
+- `toMatchSnapshot` compares a value with a saved copy. `studio.saveSnapshots` saves new ones.
+- `toRunWithin` and `toNotGrow` check time and memory, `toFollowUiRules` a screen, `toReach` and `toBeSeenFrom` a map.
+- `TasteTest.swap` and `TasteTest.swapModule` change a setting, an attribute or a whole module for one test.
+- `TasteTest.find` gives one test per object in the map.
+- `TasteTest.signal` is a fake event and `TasteTest.world` a folder for parts. The test fails when the code leaves a connection or a part in them.
+- `gapsIn` lists modules without a spec, functions no test called and modules whose calls can't be counted. `weakTests` lists small code changes that no test noticed.
+- `TasteTest.assert` counts as a check, so specs with plain `assert` work.
+- `TasteTest.step`, `TasteTest.value` and `TasteTest.cannotMeasure` add to the report. "Couldn't measure" is its own result and is never green.
+- The result has a row for every test, with its ID, time and outcome. A test can carry a fixed `id`.
+
+### Changed
+
+- The modules are sorted into the folders `running`, `checks`, `fakes`, `players`, `reports` and `studio`. `Start` and `GUIDE` are where they were. Code that loads another module directly needs the new path.
+- `filter` is called once for each test.
+- Spec files run in the order of their full names.
+- Failure messages show nested tables and quote text inside tables. Objects are named by their place, never with a player's name.
+- When a test has several problems, the error lists all of them first and the traces last.
+- The run waits for a marker line in Studio's output before it judges warnings, instead of a fixed number of frames.
+- The agent skill is shorter and has a page about players, screens and maps. `GUIDE.luau` holds the same text, and CI fails when they differ.
+
+## 0.3.1 (2026-11-20)
 
 ### Fixed
 

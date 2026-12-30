@@ -1,11 +1,11 @@
 return function()
     local TasteTest = require("../Start")
-    local Matchers = require("../matchers")
-    local Executor = require("../executor")
+    local Matchers = require("../checks/expect")
+    local runMadeUp = require("./RunOne")
     local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect
 
     local function runOne(body)
-        return Executor.runTest({}, body, {}, 1, nil)
+        return runMadeUp(body)
     end
 
     describe("matcher misuse", function()

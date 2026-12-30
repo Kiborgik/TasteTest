@@ -1,80 +1,76 @@
-# Spies and strict-table fixtures
+# Spies, swaps, fixtures, fakes and time
 
 ## Spies
 
-`TasteTest.spy(impl?)` returns TWO values bound to the same call record:
-
 ```lua
-local spy, spyFn = TasteTest.spy()
-```
-
-- `spy` is a callable table carrying `.calls`. Pass THIS to the spy matchers.
-- `spyFn` is a plain function. Pass THIS into code that validates its inputs with `type(x) == "function"`; callable tables fail that check.
-
-Calls through either form append to the same `.calls` list.
-
-### The call record
-
-Each entry in `.calls` is a `table.pack` result: `spy("a", 1)` records `{ n = 2, [1] = "a", [2] = 1 }`. Consequences:
-
-- `#spy.calls` is the call count; `spy.calls[i].n` is the argument count of call `i` (explicit trailing nils included).
-- `expect(spy.calls[1]).toEqual({ "a", 1 })` FAILS because of the `n` field. Either index positionally (`spy.calls[1][1]`) or use `toHaveBeenCalledWith("a", 1)`, which packs its own arguments and therefore compares correctly, including explicit nils by position.
-
-### Return values
-
-```lua
-local doubler, doublerFn = TasteTest.spy(function(x) return x * 2 end)
-doublerFn(5) -- 10, and the call is recorded
-```
-
-Without `impl`, calls return nil. For per-call return sequences there is deliberately no `mockReturnValueOnce` chain; close over an index instead:
-
-```lua
-local i = 0
-local responses = { "first", "second" }
-local stub, stubFn = TasteTest.spy(function()
-    i += 1
-    return responses[i]
-end)
-```
-
-### Spying on a module function
-
-`TasteTest.spyOn(target, key, impl?)` replaces `target[key]` with the recording function for the running test and returns the spy table:
-
-```lua
+local spy, spyFn = TasteTest.spy(function(x) return x * 2 end)
 local notify = TasteTest.spyOn(NotificationHub, "notify", function() end)
-banner:show(item)
-expect(notify).toHaveBeenCalledTimes(1)
-expect(notify.calls[1][1].lane).toBe("toast")
 ```
 
-- Without `impl` it calls through to the original, so behaviour is unchanged and only recorded.
-- The original comes back when the test ends, whether it passed or failed. Two spies on the same field are undone newest first. If the target only inherits the function through `__index`, the spy is put directly on the target and removed again afterwards. Call `spyOn` inside a test or a per-test hook such as `beforeEach`, never directly inside `describe`.
-- It refuses a frozen table, a field that is not a function, and an `impl` that is not a function.
-- Code that captured the function before the test (`local notify = Hub.notify` at module load) keeps the original; spy on the table the code looks up at call time, or inject the dependency.
+- `spy` is the table for the spy checks. `spyFn` is a plain function for code that tests `type(x) == "function"`. Both record into `spy.calls`.
+- `spyOn` replaces a function in a table until the test ends. Without a third argument it still calls the real one.
+- Each call keeps a copy of the plain tables it was given, as they were at that moment. Objects with a metatable are kept as they are.
+- For another answer on each call, count the calls in the function you pass. There is no `mockReturnValueOnce`.
+- `spy.calls[1]` is `{ n = 2, "a", 1 }`. `n` is the number of arguments, with `nil` counted.
 
-## Strict-table fixtures
+## Swaps
 
-`TasteTest.strictTable(name, knownKeys, factory)` builds fixture factories that fail right where a mistake happens, instead of causing a confusing failure somewhere later:
+| Call | Until the test ends |
+|---|---|
+| `TasteTest.swap(target, key, value)` | A field of a table or a property of an Instance has another value. `"$Level"` is the attribute `Level` |
+| `TasteTest.swapModule(module, fake)` | The fake's fields replace the module's. A function the fake doesn't have raises an error when called |
+
+Everything goes back by itself, newest first, also when the test fails or the code changed the value again. For anything else, call `TasteTest.onTestFinished(function() ... end)` right after you change it.
+
+Two things can't be swapped: a frozen table, and a function that the code saved in a local before the test.
+
+## Fixtures
 
 ```lua
-local makePlayerData = TasteTest.strictTable("playerData", {
-    coins = true, inventory = true, level = true,
-}, function(overrides)
-    return {
-        coins = overrides.coins or 100,
-        inventory = overrides.inventory or {},
-        level = overrides.level or 1,
-    }
+local makePlayer = TasteTest.strictTable("player", { coins = true, level = true }, function(overrides)
+    return { coins = overrides.coins or 100, level = overrides.level or 1 }
 end)
 ```
 
-Two protections:
+An unknown override or reading an unknown text key raises an error, so a typo shows up at once. Assigning, `pairs` and number keys are not checked. Use one factory per kind of data, in a shared module.
 
-1. Construction rejects unknown override keys: `makePlayerData({ coinz = 1 })` errors immediately, naming the factory and the bad key. This catches test typos.
-2. Reading a key that is not in `knownKeys` errors: `d.unknwon` raises instead of quietly returning nil. This catches the case where the real data changed and the fixture was not updated.
+## Fake data store
 
-Ways around it: assigning (`d.x = 1`) and looping with `pairs(d)` skip the check, so game code that loops over the table still works. Only string keys are checked; reading a number key (or any other non-string key) returns nil without an error, so list-shaped data inside a fixture is not protected.
+```lua
+local service = TasteTest.fakeDataStoreService({
+    data = { Players = { Player_1 = { coins = 5 } } },
+    faults = { { fault = "replyLost", on = "UpdateAsync" } },
+})
+local store = service:GetDataStore("Players")
+```
 
-Use a strict factory whenever more than one spec constructs the same shaped data. One factory per data shape, defined in a shared fixtures module, is easier to keep current than hand-built tables scattered across specs.
+- Faults: `error` (`code`, `message`), `queueFull`, `slow` (`seconds`), and `replyLost`, which saves and then errors. Narrow one with `on`, `key`, `store` and `times`. A fault that never happened fails the test, so a typo shows up.
+- `service.addFault(row)` adds one during the test. `service.requests` lists every request. `service.data()` returns what is saved.
+- It saves tables the way Roblox does: a list ends at its first gap, text keys next to a list are dropped, and other number keys turn into text. Use text keys for IDs.
+- `service:GetOrderedDataStore(name)` is a store of its own that takes whole numbers only. It starts from the option `ordered = { Board = { Player_1 = 5 } }`, and `service.ordered()` returns what is saved.
+- Give it to code that takes its store as an argument, or put it in with `swap`.
+
+## Fake purchases
+
+`local shop = TasteTest.fakePurchases()` stands in for `MarketplaceService`. The game sets `shop.ProcessReceipt`.
+
+- `shop.buy(player, productId)` sends a receipt and returns it, with `granted` and `deliveries`.
+- `shop.deliver(receipt)` sends it again. `shop.create(player, productId)` makes one without sending it, for late or out-of-order receipts.
+- `shop.playerJoined(player)` sends again what wasn't granted.
+
+## Test clock
+
+```lua
+local clock = TasteTest.clock()
+Rewards.start({ now = clock.time, task = clock })
+clock.advance(24 * 60 * 60)
+```
+
+- `now()`, `time()`, `wait`, `delay`, `spawn`, `defer` and `cancel` work like Roblox's own. `advance(seconds)` runs everything due in that time.
+- `clock.install(Module)` gives the clock to code that calls `task.wait`, `os.time` or `tick` itself. In Roblox only that module gets it. In Lune all files share their globals, so there every file has it until the test ends.
+- `clock.behind(2)` is the same clock, 2 seconds late, for one player.
+- A timer that is still waiting when the test ends counts as left behind.
+
+`TasteTest.race(function(clock) ... end)` runs the function many times with a new order for things due at the same moment. A failure gives the order and a seed. Repeat it with `{ seed = 7 }`.
+
+`TasteTest.signal()` is a fake event and `TasteTest.world()` a folder in Workspace. Both report what the code left in them.

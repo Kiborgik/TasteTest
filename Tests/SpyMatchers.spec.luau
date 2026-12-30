@@ -1,6 +1,6 @@
 return function()
     local TasteTest = require("../Start")
-    local Matchers = require("../matchers")
+    local Matchers = require("../checks/expect")
     local describe, it, expect =
         TasteTest.describe, TasteTest.it, TasteTest.expect
 

@@ -1,6 +1,6 @@
 return function()
     local TasteTest = require("../Start")
-    local Capture = require("../capture")
+    local Capture = require("../running/capture")
     local describe, it, expect =
         TasteTest.describe, TasteTest.it, TasteTest.expect
     local classify = Capture.classify

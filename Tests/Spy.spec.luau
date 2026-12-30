@@ -100,7 +100,7 @@ return function()
     end)
 
     describe("TasteTest.spyOn()", function()
-        local Executor = require("../executor")
+        local runOne = require("./RunOne")
         local function double(x) return x * 2 end
 
         it("records calls and calls through to the original by default", function()
@@ -118,29 +118,29 @@ return function()
 
         it("restores the original after a test that fails", function()
             local target = { double = double }
-            local ok = Executor.runTest({}, function()
+            local ok = runOne(function()
                 TasteTest.spyOn(target, "double", function() return 0 end)
                 error("test body failed", 0)
-            end, {}, 1, nil)
+            end, { test = { checks = false } })
             expect(ok).toBe(false)
             expect(target.double).toBe(double)
         end)
 
         it("restores nested spies on one field in reverse order", function()
             local target = { double = double }
-            Executor.runTest({}, function()
+            runOne(function()
                 TasteTest.spyOn(target, "double")
                 TasteTest.spyOn(target, "double", function() return 0 end)
-            end, {}, 1, nil)
+            end, { test = { checks = false } })
             expect(target.double).toBe(double)
         end)
 
         it("restores an inherited function by removing the field it added", function()
             local proto = { double = double }
             local target = setmetatable({}, { __index = proto })
-            Executor.runTest({}, function()
+            runOne(function()
                 TasteTest.spyOn(target, "double", function() return 0 end)
-            end, {}, 1, nil)
+            end, { test = { checks = false } })
             expect(rawget(target, "double")).toBeNil()
             proto.double = function() return 1 end
             expect(target.double(4)).toBe(1)

@@ -1,131 +1,97 @@
---[[
-  GUIDE — agent-readable usage guide that ships inside the place.
-
-  Studio's built-in Assistant (and any other in-Studio AI) can only see
-  instances, not repository files, so this module carries the working
-  knowledge from SKILL.md to wherever the framework is installed. Tell the
-  assistant: "Read ReplicatedStorage.TasteTest.GUIDE and follow it."
-
-  Keep this file in sync with SKILL.md when the recipe changes (see
-  CONTRIBUTING.md). Full reference docs: https://github.com/Kiborgik/TasteTest
-]]
-
 return [=[
-TasteTest usage guide for AI assistants working inside Roblox Studio.
+# TasteTest
 
-WRITING A SPEC
+Every test:
 
-A spec is a ModuleScript whose Name ends in ".spec", placed next to the
-module it tests. It returns one function that registers tests:
+1. **Expected values come from the design or the request,** never from the code under test.
+2. **Test what the player gets.** Press the real button or send the real message, then check the final result.
+3. **Test both sides of a limit:** 24 and 25 entries, 349 ms and 350 ms.
+4. **A bug fix starts with a test that fails for that bug.**
+5. **Keep a test as strict as you found it.** If the test itself is wrong, say so and say what you changed.
+6. **Measure with a test, judge looks with a screenshot.** Colors, style and low graphics need a screenshot.
 
-    return function()
-        local TasteTest = require(game.ReplicatedStorage.TasteTest.Start)
-        local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect
-        local MyThing = require(script.Parent.MyThing)
+## 1. Write
 
-        describe("MyThing.doStuff", function()
-            it("returns 1 for empty input", function()
-                expect(MyThing.doStuff({})).toBe(1)
-            end)
-            it("rejects nil", function()
-                expect(function() MyThing.doStuff(nil) end).toThrow()
-            end)
-        end)
-    end
+A spec is a ModuleScript named `<Thing>.spec` next to `<Thing>` (`<Thing>.spec.luau` on disk). It returns one function.
 
-Rules:
-- The name must end in ".spec" and the module must return a function,
-  otherwise the runner never picks it up.
-- Register tests only inside the returned function, and hooks (beforeEach,
-  afterEach, beforeAll, afterAll) only inside describe. Calling it,
-  describe or a hook while a test is running raises.
-- Tests run in declaration order, nested describe blocks included.
-- Make tests deterministic: pass time and randomness into the code under
-  test as parameters (a now argument, a randomFn argument) instead of
-  calling os.time or math.random inside it.
-- Test the public API of the module, not its internals.
-
-RUNNING
-
-From the command bar (or any Script):
-
+```lua
+return function()
     local TasteTest = require(game.ReplicatedStorage.TasteTest.Start)
-    local v = TasteTest.runAll(game.ReplicatedStorage.MyModules)
-    print(v.ok, v.passed, v.failed, v.skipped)
-    for _, f in v.failures do print(f.path, f.error) end
+    local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect
+    local Shop = require(script.Parent.Shop)
 
-runAll discovers every descendant ModuleScript named *.spec under the root
-you pass. The verdict table: ok, focused, passed, failed, skipped,
-totalTests, durationSec, failures ({kind, path, file, error}; the first
-line of error names the spec line that failed), beforeAllErrors,
-afterAllErrors, warnings (registration problems), capturedWarnings,
-expectedWarnings, unexpectedWarnings, warningsClean (the warning gate).
+    describe("Shop.buy", function()
+        it("takes the price once", function()
+            local wallet = { coins = 100, items = {} }
+            Shop.buy(wallet, "pickaxe", 60)
+            expect(wallet.coins).toBe(40)
+        end)
+        it("refuses when one coin is missing", function()
+            expect(function() Shop.buy({ coins = 59, items = {} }, "pickaxe", 60) end).toThrow("not enough coins")
+        end)
+    end)
+end
+```
 
-A run is clean only when ok is true AND warnings is empty AND
-unexpectedWarnings is empty AND focused is false. Pass strictWarnings =
-true in the second argument of runAll to make unexpected warnings fail the
-run, with expectedWarnings = { "substring", ... } as the allowlist. Pass
-forbidOnly = true to fail a run that contains .only, and
-filter = function(path) ... end to run a subset by describe > it path.
+- Call everything with a dot: `expect(x).toBe(y)`.
+- Check the value itself, so a failure shows it: `expect(coins).toBe(5)`, not `expect(coins == 5).toBe(true)`.
+- Let the code under test take its random function as an argument, so a test can pass a fixed one.
+- Put tests inside the returned function and hooks inside a `describe`.
+- Every test needs a check. A test that has none on purpose takes `{ checks = false }` as its third argument.
+- Specs written with plain `assert` count too, after `local assert = TasteTest.assert` at the top.
+- For a spec that also runs in Lune, require by path: `require("./Shop")`.
 
-MATCHERS
+| You need | Use |
+|---|---|
+| Part of a table to be flexible | `expect.any("number")`, `expect.closeTo(4, 2)` inside `toEqual` |
+| Another function, setting, attribute or module for one test | `spyOn`, `swap`, `swapModule` |
+| Time to pass | `TasteTest.clock()`, then `clock.advance(86400)` |
+| To wait for something | `expect.eventually("coins arrive", function() return coins end).toBe(10)` |
+| Replies in any order | `TasteTest.race(function(clock) ... end)` |
+| Saves or purchases that fail | `fakeDataStoreService`, `fakePurchases` |
+| Several players | `TasteTest.multiplayer(name, options, function(session) ... end)` |
+| A screen checked | `expect(screenGui).toFollowUiRules()` |
+| A map checked | `it.each(TasteTest.find(workspace, ".SellPad"))`, `toReach`, `toBeSeenFrom` |
+| Speed or memory checked | `toRunWithin(ms)`, `toNotGrow()` |
+| A known bug kept visible | `it.failing(name, fn, { check = "refund" })` with `expect.named("refund", x)` |
 
-    expect(x).toBe(y)                  strict ==
-    expect(x).toEqual(y)               deep equality, metatables ignored;
-                                       failures name the differing path
-    expect(x).toMatchObject(subset)    partial deep equality
-    expect(x).toBeCloseTo(y, digits)   floats, whole decimal digits, default 10
-    expect(x).toBeTruthy() / .toBeFalsy()
-    expect(x).toBeNil() / .toBeDefined()   the failure shows the value
-    expect(inst).toHaveAttribute(name, value)   omit value to check presence
-    expect(x).toBeGreaterThan(n) / GreaterThanOrEqual / LessThan / LessThanOrEqual
-    expect(list).toContain(item)       arrays only, never strings
-    expect(fn).toThrow(pattern)        pattern is a Lua pattern, escape dots
-    expect(spy).toHaveBeenCalled() / Times(n) / With(...)
-    expect(x).never.<matcher>(...)     flips any matcher; wrong use still fails
-    expect.soft(x).<matcher>(...)      records and continues; test fails at end
-    expect.assertions(n) / expect.hasAssertions()   callbacks must assert
-    onTestFinished(fn)                 per-test cleanup, runs even on failure
-    it.failing(name, fn)               known bug: passes while the body fails
+## 2. Run
 
-it.each({...})("name $1", fn) registers one test per row. it.skip, it.only
-and it.failing work on it and on it.each(rows). Test names must be strings.
+From Studio's command bar or an `execute_luau` tool. `start` returns at once and uses the current code:
 
-TasteTest.addMatcher(name, fn) adds a custom matcher. To replace a built-in
-one, pass { override = true } as the third argument.
+```lua
+local TasteTest = require(game.ReplicatedStorage.TasteTest.Start)
+TasteTest.studio.start(game.ReplicatedStorage.MyModules)
+```
 
-TasteTest.spy() returns two things that share one call record: a callable
-table and a plain function.
+Then call `TasteTest.studio.check()` until the answer no longer starts with `RUNNING`. Useful options for `start`: `failed = true` (only what failed last time, with the same players), `ids`, `files = { "Shop.spec" }`, `players = 2`, `network = "3g"`, `devices`, `muted = true`, `forbidOnly = true`. An option that doesn't exist is an error. Players are test accounts. `account = "mine"` uses the developer's own account and save, and `devices` needs it: ask the developer first.
 
-TasteTest.spyOn(module, "fn", impl?) swaps a module function for a spy
-during the running test and puts the original back when the test ends.
+## 3. Read the result
 
-TasteTest.strictTable builds fixture factories that raise an error on
-unknown keys.
+| It says | It means | Do |
+|---|---|---|
+| `GREEN` | Everything asked for ran and passed | Say if players were simulated or real |
+| `FAILED` | A check, the setup or a background thread broke | Fix the cause, then use the `run again` line |
+| `COULDN'T MEASURE` | No proof either way | Report it as unproven and measure another way |
+| `INCOMPLETE` | The run was cut short | Nothing is proven. Run again |
+| `NOT RUN (reason)` | These tests were left out | Name them and the reason |
+| `KNOWN BUGS` | Still broken, as expected | If its check passes now, make it a normal test |
+| `left behind` | The code left a timer, connection or part, or a fault of the test never happened | Clean it up in the code or fix the fault. Pass `{ leftovers = true }` if it should stay |
 
-MISTAKES THAT COST THE MOST TIME
+## Mistakes that cost the most time
 
-- Dot calls, never colon calls: expect(x).toBe(y), not expect(x):toBe(y).
-- spy() returns TWO values; code checking type(x) == "function" needs the
-  second one, the spy matchers need the first.
-- spy.calls entries are table.pack results with an n field, so
-  expect(spy.calls[1]).toEqual({"a", 1}) fails; index positionally or use
-  toHaveBeenCalledWith.
-- toContain does not search strings; assert on error text with
-  toThrow("pattern").
-- A test or hook that yields (WaitForChild, task.wait, remotes) is subject
-  to a 5s timeout; raise it per test: it(name, fn, { timeout = 30 }). A
-  loop that never yields still hangs the run.
-- Patch and restore in one place: replace a module function with
-  TasteTest.spyOn, which restores it when the test finishes. For anything
-  else you patch, register the restore with
-  TasteTest.onTestFinished(function() ... end) right after patching; an
-  inline restore at the end of the body never runs when an assertion fails
-  first.
-- An expect inside a signal handler, task.spawn or a coroutine fails the
-  running test but does not stop its own thread. Wait for the signal inside
-  the test body, and add expect.hasAssertions() so a callback that never
-  fires fails the test.
-- Never commit it.only or describe.only; it silently skips everything else.
-- Never call runAll from inside a test; it is not reentrant.
+- `TasteTest.spy()` returns two values: a table with `.calls` for the spy checks, and a plain function for code that tests `type(x) == "function"`.
+- `spy.calls[1]` also has a field `n`. Use `toHaveBeenCalledWith("a", 1)` or `spy.calls[1][1]`.
+- `toContain` is for lists. For text use `expect.stringMatching(pattern)` or `toThrow(pattern)`. These are Lua patterns, so a dot is `%.`.
+- A test that waits has 5 seconds. Give it more with `{ timeout = 30 }`. A loop that never yields cannot be stopped.
+- A failed check that a `pcall` catches still fails the test. If a check should fail, write `expect(fn).toThrow()`.
+- Code that saved a function in a local before the test keeps the real one.
+- Call `runAll` and `studio.start` from outside a test.
+
+## References
+
+- [references/matchers.md](https://github.com/Kiborgik/TasteTest/blob/main/skills/tastetest/references/matchers.md): every check, custom checks, `each`, snapshots.
+- [references/spies-and-fixtures.md](https://github.com/Kiborgik/TasteTest/blob/main/skills/tastetest/references/spies-and-fixtures.md): spies, swaps, fixtures, fake services, the test clock.
+- [references/players.md](https://github.com/Kiborgik/TasteTest/blob/main/skills/tastetest/references/players.md): multiplayer tests, player actions, UI and map checks.
+- [references/debugging.md](https://github.com/Kiborgik/TasteTest/blob/main/skills/tastetest/references/debugging.md): options, result fields, hook order, specs that don't run.
 ]=]

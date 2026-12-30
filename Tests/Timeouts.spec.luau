@@ -1,6 +1,7 @@
 return function()
     local TasteTest = require("../Start")
-    local Executor = require("../executor")
+    local Executor = require("../running/executor")
+    local runOne = require("./RunOne")
     local describe, it, expect =
         TasteTest.describe, TasteTest.it, TasteTest.expect
     local runTestFn = Executor.runFn
@@ -80,7 +81,9 @@ return function()
     end)
 
     describe("afterEach always runs (via the Executor.runTest seam)", function()
-        local runTestWithHooks = Executor.runTest
+        local function runTestWithHooks(before, body, after, timeoutSec, waitFn)
+            return runOne(body, { before = before, after = after, timeout = timeoutSec, wait = waitFn, test = { checks = false } })
+        end
 
         it("runs afterEach after a failing test body and keeps the body error", function()
             local cleaned = false

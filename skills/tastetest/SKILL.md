@@ -1,99 +1,101 @@
 ---
 name: tastetest
-description: Write and run unit tests for Roblox Luau code with the TasteTest framework (describe/it/expect, spies, strict-table fixtures, yield-safe timeouts, runs in Studio and in Lune CI). Use this whenever the user asks to add tests, write a spec, run a test suite, or debug a failing test in any project that contains a TasteTest folder (usually ReplicatedStorage.TasteTest), even if they just say "test this module" without naming a framework.
+description: Use when adding, running or fixing tests for Roblox Luau code in a project that has a TasteTest folder (usually ReplicatedStorage.TasteTest). Covers unit, multiplayer, UI and map tests, saves and purchases, flaky tests, a red or incomplete run, and requests such as "test this module".
 compatibility: Roblox Studio or Lune 0.10+; Luau projects only.
 ---
 
-# Testing with TasteTest
+# TasteTest
 
-TasteTest is a zero-dependency Jest-style test framework for Luau. It lives as a single folder (usually `ReplicatedStorage.TasteTest`) and works without Rojo, Wally, or any other toolchain. This file covers the recipe for writing and running specs; the `references/` folder next to it has the full API when you need details beyond the recipe. Inside a place, the `GUIDE` ModuleScript carries a condensed copy for assistants that can only see instances.
+Every test:
 
-## Writing a spec
+1. **Expected values come from the design or the request,** never from the code under test.
+2. **Test what the player gets.** Press the real button or send the real message, then check the final result.
+3. **Test both sides of a limit:** 24 and 25 entries, 349 ms and 350 ms.
+4. **A bug fix starts with a test that fails for that bug.**
+5. **Keep a test as strict as you found it.** If the test itself is wrong, say so and say what you changed.
+6. **Measure with a test, judge looks with a screenshot.** Colors, style and low graphics need a screenshot.
 
-A spec is a ModuleScript named `<Thing>.spec` that returns one function. Place it next to the module it tests.
+## 1. Write
+
+A spec is a ModuleScript named `<Thing>.spec` next to `<Thing>` (`<Thing>.spec.luau` on disk). It returns one function.
 
 ```lua
--- MyThing.spec (ModuleScript, sibling of MyThing)
 return function()
     local TasteTest = require(game.ReplicatedStorage.TasteTest.Start)
     local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect
-    local MyThing = require(script.Parent.MyThing)
+    local Shop = require(script.Parent.Shop)
 
-    describe("MyThing.doStuff", function()
-        it("returns 1 for empty input", function()
-            expect(MyThing.doStuff({})).toBe(1)
+    describe("Shop.buy", function()
+        it("takes the price once", function()
+            local wallet = { coins = 100, items = {} }
+            Shop.buy(wallet, "pickaxe", 60)
+            expect(wallet.coins).toBe(40)
         end)
-        it("rejects nil", function()
-            expect(function() MyThing.doStuff(nil) end).toThrow()
+        it("refuses when one coin is missing", function()
+            expect(function() Shop.buy({ coins = 59, items = {} }, "pickaxe", 60) end).toThrow("not enough coins")
         end)
     end)
 end
 ```
 
-Rules that matter:
+- Call everything with a dot: `expect(x).toBe(y)`.
+- Check the value itself, so a failure shows it: `expect(coins).toBe(5)`, not `expect(coins == 5).toBe(true)`.
+- Let the code under test take its random function as an argument, so a test can pass a fixed one.
+- Put tests inside the returned function and hooks inside a `describe`.
+- Every test needs a check. A test that has none on purpose takes `{ checks = false }` as its third argument.
+- Specs written with plain `assert` count too, after `local assert = TasteTest.assert` at the top.
+- For a spec that also runs in Lune, require by path: `require("./Shop")`.
 
-- The module name must end in `.spec`, and the module must return a function. The runner discovers specs by walking descendants of the root you pass to `runAll`; a wrong name means the spec silently never runs.
-- Register tests only inside the returned function, and hooks (`beforeEach` etc.) only inside a `describe`. Top-level hooks raise an error by design, because the registration tree is shared across spec files. Calling `it`, `describe` or a hook while a test is running raises too: registration is closed once the run starts.
-- Tests run in the order they are declared, nested `describe` blocks included.
-- Make tests deterministic. Inject time and randomness as parameters of the code under test (a `now` argument, a `randomFn` argument) instead of calling `os.time` or `math.random` inside it. This is the single biggest factor in whether the suite stays trustworthy.
-- Test through the public API of the module. Prefer asserting on return values and observable state over internals.
+| You need | Use |
+|---|---|
+| Part of a table to be flexible | `expect.any("number")`, `expect.closeTo(4, 2)` inside `toEqual` |
+| Another function, setting, attribute or module for one test | `spyOn`, `swap`, `swapModule` |
+| Time to pass | `TasteTest.clock()`, then `clock.advance(86400)` |
+| To wait for something | `expect.eventually("coins arrive", function() return coins end).toBe(10)` |
+| Replies in any order | `TasteTest.race(function(clock) ... end)` |
+| Saves or purchases that fail | `fakeDataStoreService`, `fakePurchases` |
+| Several players | `TasteTest.multiplayer(name, options, function(session) ... end)` |
+| A screen checked | `expect(screenGui).toFollowUiRules()` |
+| A map checked | `it.each(TasteTest.find(workspace, ".SellPad"))`, `toReach`, `toBeSeenFrom` |
+| Speed or memory checked | `toRunWithin(ms)`, `toNotGrow()` |
+| A known bug kept visible | `it.failing(name, fn, { check = "refund" })` with `expect.named("refund", x)` |
 
-## Running
+## 2. Run
 
-Inside Roblox (Studio command bar, a runner script, or MCP `execute_luau`):
+From Studio's command bar or an `execute_luau` tool. `start` returns at once and uses the current code:
 
 ```lua
 local TasteTest = require(game.ReplicatedStorage.TasteTest.Start)
-local verdict = TasteTest.runAll(game.ReplicatedStorage.MyModules)
-print(verdict.ok, verdict.passed, verdict.failed)
+TasteTest.studio.start(game.ReplicatedStorage.MyModules)
 ```
 
-Outside Roblox (Lune, CI), pass specs explicitly plus a scheduler, and turn the verdict into an exit code:
+Then call `TasteTest.studio.check()` until the answer no longer starts with `RUNNING`. Useful options for `start`: `failed = true` (only what failed last time, with the same players), `ids`, `files = { "Shop.spec" }`, `players = 2`, `network = "3g"`, `devices`, `muted = true`, `forbidOnly = true`. An option that doesn't exist is an error. Players are test accounts. `account = "mine"` uses the developer's own account and save, and `devices` needs it: ask the developer first.
 
-```lua
-local process = require("@lune/process")
-local task = require("@lune/task")
-local TasteTest = require("./TasteTest/Start")
-local verdict = TasteTest.runAll({
-    { name = "MyThing.spec", load = function() return require("./MyThing.spec") end },
-}, { wait = task.wait })
-if not verdict.ok then process.exit(1) end
-```
+## 3. Read the result
 
-With the `load` form, a spec that errors while loading shows up as a failed entry instead of crashing your entry script. `{ name, fn = require(...) }` still works for specs that load cleanly.
-
-On disk a spec is a file named `MyThing.spec.luau`. In Lune, a spec requires by path, `require("./TasteTest/Start")` and `require("./MyThing")`, instead of `game.ReplicatedStorage...` and `script.Parent`. Roblox understands the same relative string requires (it resolves them from `script.Parent`), so use them in a spec that has to run in both places.
-
-## Reading the verdict
-
-`runAll` returns a verdict table.
-
-- `verdict.ok` is true when no test failed, no `beforeAll` or `afterAll` threw, and at least one test ran.
-- The counts are `verdict.passed`, `verdict.failed`, `verdict.skipped` and `verdict.totalTests`.
-- Each entry in `verdict.failures` has `kind` (`test`, `placeholder`, `beforeAll`, `noTests`, `focus` or `warningGate`), `path` (the `describe > it` chain), `file`, and `error`. The first line of `error` points at the spec line that made the check. A `toEqual` error names where the tables first differ, for example `at a.b.c: expected 2, got 1`.
-- Before you call a run clean, also check `verdict.beforeAllErrors`, `verdict.afterAllErrors`, `verdict.warnings` and `verdict.focused`. Passing tests with warnings, or a run where a `.only` skipped everything else, is not clean.
-- Pass `forbidOnly = true` to fail any run that contains `.only`, and `filter = function(path) ... end` to run some tests without editing the specs.
-
-The warning gate turns warnings into failures: pass `strictWarnings = true` and a list of `expectedWarnings` (plain text to match), and any other warning fails the run with a `(warning gate)` entry. Inside Roblox, warnings are collected for you. In Lune, the entry script has to replace `warn` with a function that collects the messages and pass that list as `opts.capturedWarnings`; copy the way `Tests/RunInLune.luau` does it. More in [references/debugging.md](references/debugging.md).
+| It says | It means | Do |
+|---|---|---|
+| `GREEN` | Everything asked for ran and passed | Say if players were simulated or real |
+| `FAILED` | A check, the setup or a background thread broke | Fix the cause, then use the `run again` line |
+| `COULDN'T MEASURE` | No proof either way | Report it as unproven and measure another way |
+| `INCOMPLETE` | The run was cut short | Nothing is proven. Run again |
+| `NOT RUN (reason)` | These tests were left out | Name them and the reason |
+| `KNOWN BUGS` | Still broken, as expected | If its check passes now, make it a normal test |
+| `left behind` | The code left a timer, connection or part, or a fault of the test never happened | Clean it up in the code or fix the fault. Pass `{ leftovers = true }` if it should stay |
 
 ## Mistakes that cost the most time
 
-- **Spy call form.** `TasteTest.spy()` returns TWO values: a callable table (has `.calls`) and a plain function. Code that checks `type(x) == "function"` needs the second value. The spy matchers (`toHaveBeenCalledWith` and friends) need the first.
-- **Recorded calls are table.pack results.** `spy.calls[1]` is `{ n = 2, "a", 1 }`, not `{ "a", 1 }`. Assert with `spy.calls[1][1]` indexing or use `toHaveBeenCalledWith`.
-- **Dot calls, not colon calls.** Everything is a plain function: `expect(x).toBe(y)`, never `expect(x):toBe(y)`.
-- **Patch and restore in one place.** Replace a module function with `TasteTest.spyOn(module, "fn", impl?)`: it records calls and restores the original when the test finishes, pass or fail. For anything else a test patches (a constant, a global, an attribute), register the restore with `TasteTest.onTestFinished(function() ... end)` right after patching; an inline restore at the end of the body never runs when an assertion fails first.
-- **Say what you mean about nil and attributes.** `toBeNil()` / `toBeDefined()` and `toHaveAttribute(name, value)` show the value on failure; `expect(x ~= nil).toBe(true)` only says `false == true`. Expectations inside callbacks need `expect.hasAssertions()` (or `expect.assertions(n)`) so a callback that never fires fails the test.
-- **Assertions on other threads.** An `expect` inside a signal handler, `task.spawn` or a coroutine still fails the test that is running, but it does not stop that thread; its failure is recorded and reported when the test ends. Fire the signal and wait for it inside the test body so the assertion runs before the test finishes; an assertion that fires after its test has ended is charged to whichever test is running then.
-- **`toContain` works on arrays only**, not on strings. To assert about an error message, use `toThrow(pattern)` (a Lua string pattern, so escape dots: `"a%.b"`).
-- **A test or hook that yields** (WaitForChild, task.wait, awaiting a remote) is subject to the timeout (default 5s; `beforeAll`/`afterAll` use the suite default). Raise it per test with `it(name, fn, { timeout = 30 })`. A yielding test that times out reports "timed out after Ns". A loop that never yields cannot be interrupted and still hangs the suite.
-- **`runAll` is not reentrant.** Never call `runAll` inside a running test.
-- **A committed `.only`** silently skips every other test. Runners that guard a project should pass `forbidOnly = true`.
-- **Spec require failures in Roblox** surface as "Requested module experienced an error while loading"; TasteTest appends the module's own error from the output when it can find it, under `caused by:`.
+- `TasteTest.spy()` returns two values: a table with `.calls` for the spy checks, and a plain function for code that tests `type(x) == "function"`.
+- `spy.calls[1]` also has a field `n`. Use `toHaveBeenCalledWith("a", 1)` or `spy.calls[1][1]`.
+- `toContain` is for lists. For text use `expect.stringMatching(pattern)` or `toThrow(pattern)`. These are Lua patterns, so a dot is `%.`.
+- A test that waits has 5 seconds. Give it more with `{ timeout = 30 }`. A loop that never yields cannot be stopped.
+- A failed check that a `pcall` catches still fails the test. If a check should fail, write `expect(fn).toThrow()`.
+- Code that saved a function in a local before the test keeps the real one.
+- Call `runAll` and `studio.start` from outside a test.
 
 ## References
 
-Read these when the task goes beyond the recipe above:
-
-- [references/matchers.md](references/matchers.md) — every matcher with exact semantics, `never` negation, custom matchers via `addMatcher`, parameterized tests with `it.each` / `describe.each`.
-- [references/spies-and-fixtures.md](references/spies-and-fixtures.md) — the spy API and its matchers, strict-table fixture factories that catch typos at construction time.
-- [references/debugging.md](references/debugging.md) — hook ordering, beforeAll failure semantics, timeout internals, yield rules, and how to read every field of the verdict.
+- [references/matchers.md](references/matchers.md): every check, custom checks, `each`, snapshots.
+- [references/spies-and-fixtures.md](references/spies-and-fixtures.md): spies, swaps, fixtures, fake services, the test clock.
+- [references/players.md](references/players.md): multiplayer tests, player actions, UI and map checks.
+- [references/debugging.md](references/debugging.md): options, result fields, hook order, specs that don't run.

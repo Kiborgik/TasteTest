@@ -1,10 +1,10 @@
 return function()
     local TasteTest = require("../Start")
-    local Executor = require("../executor")
+    local runMadeUp = require("./RunOne")
     local describe, it, expect = TasteTest.describe, TasteTest.it, TasteTest.expect
 
-    local function runOne(before, body, after, failing)
-        return Executor.runTest(before or {}, body, after or {}, 1, nil, failing)
+    local function runOne(before, body, after, test)
+        return runMadeUp(body, { before = before, after = after, test = test })
     end
 
     local function mentions(err, fragment)
@@ -135,31 +135,58 @@ return function()
                 TasteTest.onTestFinished(function()
                     TasteTest.onTestFinished(function() ran = true end)
                 end)
-            end)
+            end, nil, { checks = false })
             expect(ok).toBe(true)
             expect(ran).toBe(true)
         end)
     end)
 
     describe("it.failing", function()
-        it("passes when the body fails and cleanup succeeds", function()
-            local ok = runOne(nil, function() error("known bug") end, nil, true)
-            expect(ok).toBe(true)
+        local KNOWN_BUG = { failing = true, check = "refund" }
+        local function bug() expect.named("refund", 1).toBe(2) end
+
+        it("is a known bug when exactly the named check fails", function()
+            local _, _, row = runOne(nil, bug, nil, KNOWN_BUG)
+            expect(row.outcome).toBe("knownBug")
         end)
 
-        it("still fails when a cleanup breaks after the expected body failure", function()
-            local ok = runOne(nil, function() error("known bug") end, { function() error("cleanup broke") end }, true)
-            expect(ok).toBe(false)
+        it("is a known bug too when the named check fails in another thread", function()
+            local _, _, row = runOne(nil, function() TasteTest.clock().spawn(bug) end, nil, KNOWN_BUG)
+            expect(row.outcome).toBe("knownBug")
         end)
 
-        it("still fails when a cleanup's soft assertion fails after the expected body failure", function()
-            local ok = runOne(nil, function() error("known bug") end, { function() expect.soft(1).toBe(2) end }, true)
-            expect(ok).toBe(false)
+        it("is a known bug next to a check that is meant to fail", function()
+            local _, _, row = runOne(nil, function()
+                expect(function() expect(1).toBe(2) end).toThrow()
+                bug()
+            end, nil, KNOWN_BUG)
+            expect(row.outcome).toBe("knownBug")
         end)
 
-        it("fails once the body passes", function()
-            local ok = runOne(nil, function() end, nil, true)
-            expect(ok).toBe(false)
+        it.each({
+            { case = "the setup breaks first", before = { function() error("setup broke") end }, body = bug },
+            { case = "the body fails for another reason", body = function() error("something else") end },
+            { case = "another check fails", body = function() expect(1).toBe(2) end },
+            { case = "the named check passes", body = function() expect.named("refund", 1).toBe(1) end },
+            { case = "the named check never runs", body = function() end },
+            { case = "a cleanup breaks", body = bug, after = { function() error("cleanup broke") end } },
+            {
+                case = "a thread it started crashes", body = function()
+                    TasteTest.clock().spawn(function() error("thread broke") end)
+                    bug()
+                end,
+            },
+            {
+                case = "a message is over its limit", body = function()
+                    local session = TasteTest.simulate({ remotes = { "Say" }, limits = { Say = { entries = 1 } } })
+                    session.players[1]:fire("Say", { 1, 2 })
+                    session:wait(1)
+                    bug()
+                end,
+            },
+            { case = "a soft check fails in a cleanup", body = bug, after = { function() expect.soft(1).toBe(2) end } },
+        })("turns red when $case", function(row)
+            expect(runOne(row.before, row.body, row.after, KNOWN_BUG)).toBe(false)
         end)
     end)
 end
